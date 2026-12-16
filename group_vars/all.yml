@@ -1,0 +1,12 @@
+---
+radio_ssh_port: "{{ ansible_port | default(22) }}"
+radio_ssh_password_auth: null
+radio_icecast_port: 8000
+radio_dj_port: 8005
+radio_stream_mount: /radio.mp3
+radio_dj_mount: /live
+radio_music_dir: /srv/icecast-radio/music
+radio_station_name: My Radio
+radio_clients: 100
+radio_bitrate: 128
+radio_ufw_ports: "{{ [radio_ssh_port | int, 80, 443] | unique | list }}"

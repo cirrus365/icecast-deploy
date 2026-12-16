@@ -1,0 +1,49 @@
+server {
+    listen 80;
+    listen [::]:80;
+    server_name {{ radio_domain }};
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/letsencrypt;
+        try_files $uri =404;
+    }
+    location / {
+{% if radio_https_enabled | bool %}
+        return 301 https://$host$request_uri;
+{% else %}
+        return 503;
+{% endif %}
+    }
+}
+{% if radio_https_enabled | bool %}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name {{ radio_domain }};
+    ssl_certificate /etc/letsencrypt/live/{{ radio_domain }}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/{{ radio_domain }}/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    location ~* ^/(admin(?:/|$)|admin\.cgi(?:/|$)) {
+        return 403;
+    }
+    location / {
+        limit_except GET { deny all; }
+        proxy_pass http://127.0.0.1:{{ radio_icecast_port | int }};
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Accept-Encoding "";
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 3600s;
+        # Icecast 2.4 emits backend URLs in its status page and playlists.
+        sub_filter 'http://{{ radio_domain }}:{{ radio_icecast_port | int }}/' 'https://{{ radio_domain }}/';
+        sub_filter_types application/json application/xspf+xml audio/x-mpegurl application/vnd.apple.mpegurl;
+        sub_filter_once off;
+    }
+}
+{% endif %}

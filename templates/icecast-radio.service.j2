@@ -1,0 +1,19 @@
+[Unit]
+Description=Icecast Radio Liquidsoap source
+After=network.target icecast2.service
+Wants=icecast2.service
+
+[Service]
+Type=simple
+User=icecast-radio
+Group=icecast-radio
+ExecStart=/usr/bin/liquidsoap /etc/icecast-radio/radio.liq
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

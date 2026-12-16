@@ -1,0 +1,17 @@
+{% if ansible_facts['distribution_major_version'] | int == 12 %}
+settings.harbor.bind_addrs.set(["127.0.0.1"])
+{% else %}
+settings.harbor.bind_addrs := ["127.0.0.1"]
+{% endif %}
+
+# Poll recursively so new or removed tracks are picked up without a restart.
+music = playlist(mode="randomize", reload_mode="seconds", reload=60, {{ radio_music_dir | to_json }})
+live = input.harbor({{ radio_dj_mount | to_json }}, port={{ radio_dj_port | int }}, password={{ radio_dj_password | to_json }})
+radio = mksafe(fallback(track_sensitive=false, [live, music]))
+
+output.icecast(
+  %ffmpeg(format="mp3", %audio(codec="libmp3lame", b="{{ radio_bitrate | int }}k")),
+  host="127.0.0.1", port={{ radio_icecast_port | int }},
+  password={{ radio_source_password | to_json }}, mount={{ radio_stream_mount | to_json }},
+  name={{ radio_station_name | to_json }}, public=false, radio
+)

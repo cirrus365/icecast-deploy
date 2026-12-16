@@ -1,0 +1,110 @@
+---
+- name: Check for OpenSSH server
+  ansible.builtin.stat:
+    path: /usr/sbin/sshd
+  register: radio_sshd_binary
+
+- name: Require OpenSSH server
+  ansible.builtin.assert:
+    that:
+      - radio_sshd_binary.stat.exists
+      - radio_sshd_binary.stat.executable
+      - radio_ssh_password_auth is boolean
+    fail_msg: The SSH authentication toggle requires OpenSSH server and a YAML boolean (true or false).
+
+- name: Create OpenSSH configuration drop-in directory
+  ansible.builtin.file:
+    path: /etc/ssh/sshd_config.d
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Inspect the existing managed SSH configuration
+  ansible.builtin.stat:
+    path: /etc/ssh/sshd_config.d/00-icecast-radio-auth.conf
+  register: radio_ssh_original
+
+- name: Ensure the managed SSH configuration is a regular file
+  ansible.builtin.assert:
+    that:
+      - not radio_ssh_original.stat.exists or (radio_ssh_original.stat.isreg and not radio_ssh_original.stat.islnk)
+    fail_msg: The managed SSH configuration path exists but is not a regular file.
+
+- name: Read existing managed SSH configuration for rollback
+  ansible.builtin.slurp:
+    src: /etc/ssh/sshd_config.d/00-icecast-radio-auth.conf
+  register: radio_ssh_original_content
+  when: radio_ssh_original.stat.exists
+  no_log: true
+
+- name: Apply and verify SSH authentication settings
+  block:
+    - name: Configure SSH authentication drop-in
+      ansible.builtin.template:
+        src: templates/sshd-auth.conf.j2
+        dest: /etc/ssh/sshd_config.d/00-icecast-radio-auth.conf
+        owner: root
+        group: root
+        mode: '0644'
+      register: radio_ssh_config
+
+    - name: Validate complete SSH configuration
+      ansible.builtin.command: /usr/sbin/sshd -t
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Read effective global SSH settings
+      ansible.builtin.command: /usr/sbin/sshd -T
+      register: radio_sshd_effective
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Ensure the SSH authentication settings took effect
+      ansible.builtin.assert:
+        that:
+          - "('passwordauthentication ' ~ ('yes' if radio_ssh_password_auth else 'no')) in radio_sshd_effective.stdout_lines"
+          - "('kbdinteractiveauthentication ' ~ ('yes' if radio_ssh_password_auth else 'no')) in radio_sshd_effective.stdout_lines"
+        fail_msg: Earlier SSH configuration overrides the managed authentication settings; review sshd_config and its included files.
+      when: not ansible_check_mode
+
+    - name: Reload SSH after a validated change
+      ansible.builtin.systemd_service:
+        name: ssh
+        state: reloaded
+      register: radio_ssh_reload
+      when: radio_ssh_config.changed and not ansible_check_mode
+
+  rescue:
+    - name: Restore the previous managed SSH configuration
+      ansible.builtin.copy:
+        content: "{{ radio_ssh_original_content.content | b64decode }}"
+        dest: /etc/ssh/sshd_config.d/00-icecast-radio-auth.conf
+        owner: "{{ radio_ssh_original.stat.uid }}"
+        group: "{{ radio_ssh_original.stat.gid }}"
+        mode: "{{ radio_ssh_original.stat.mode }}"
+      when:
+        - radio_ssh_config is defined and radio_ssh_config.changed | default(false)
+        - radio_ssh_original.stat.exists
+      no_log: true
+
+    - name: Remove the newly created SSH configuration
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config.d/00-icecast-radio-auth.conf
+        state: absent
+      when:
+        - radio_ssh_config is defined and radio_ssh_config.changed | default(false)
+        - not radio_ssh_original.stat.exists
+
+    - name: Reload the restored SSH configuration
+      ansible.builtin.systemd_service:
+        name: ssh
+        state: reloaded
+      when:
+        - radio_ssh_config is defined and radio_ssh_config.changed | default(false)
+        - radio_ssh_reload is defined and not (radio_ssh_reload.skipped | default(false))
+        - not ansible_check_mode
+
+    - name: Report SSH authentication configuration failure
+      ansible.builtin.fail:
+        msg: SSH authentication configuration failed validation or reload. The previous managed configuration has been restored; inspect the preceding error and OpenSSH configuration.

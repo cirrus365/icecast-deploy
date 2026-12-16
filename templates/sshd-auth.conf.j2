@@ -1,0 +1,3 @@
+# Managed by Ansible. Both settings are needed to control password-style login.
+PasswordAuthentication {{ 'yes' if radio_ssh_password_auth else 'no' }}
+KbdInteractiveAuthentication {{ 'yes' if radio_ssh_password_auth else 'no' }}

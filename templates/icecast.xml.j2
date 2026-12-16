@@ -1,0 +1,44 @@
+<icecast>
+  <location>Internet</location>
+  <admin>{{ radio_email | e }}</admin>
+  <hostname>{{ radio_domain | e }}</hostname>
+  <limits>
+    <clients>{{ radio_clients | int }}</clients>
+    <sources>2</sources>
+    <queue-size>524288</queue-size>
+    <client-timeout>30</client-timeout>
+    <header-timeout>15</header-timeout>
+    <source-timeout>10</source-timeout>
+    <burst-size>65535</burst-size>
+  </limits>
+  <authentication>
+    <source-password>{{ radio_source_password | e }}</source-password>
+    <relay-password>{{ radio_relay_password | e }}</relay-password>
+    <admin-user>admin</admin-user>
+    <admin-password>{{ radio_admin_password | e }}</admin-password>
+  </authentication>
+  <listen-socket>
+    <port>{{ radio_icecast_port | int }}</port>
+    <bind-address>127.0.0.1</bind-address>
+  </listen-socket>
+  <fileserve>1</fileserve>
+  <paths>
+    <basedir>/usr/share/icecast2</basedir>
+    <logdir>/var/log/icecast2</logdir>
+    <webroot>/usr/share/icecast2/web</webroot>
+    <adminroot>/usr/share/icecast2/admin</adminroot>
+    <alias source="/" destination="/status.xsl"/>
+  </paths>
+  <logging>
+    <accesslog>access.log</accesslog>
+    <errorlog>error.log</errorlog>
+    <loglevel>3</loglevel>
+  </logging>
+  <security>
+    <chroot>0</chroot>
+    <changeowner>
+      <user>icecast2</user>
+      <group>icecast</group>
+    </changeowner>
+  </security>
+</icecast>

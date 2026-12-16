@@ -1,0 +1,22 @@
+# Copy to group_vars/radio/vars.yml and fill in your own values.
+radio_domain: radio.example.com
+radio_email: you@example.com
+radio_upload_user: debian
+radio_station_name: My Radio
+
+# Save these separately in group_vars/radio/vault.yml with ansible-vault.
+radio_source_password: "{{ vault_radio_source_password }}"
+radio_admin_password: "{{ vault_radio_admin_password }}"
+radio_relay_password: "{{ vault_radio_relay_password }}"
+radio_dj_password: "{{ vault_radio_dj_password }}"
+
+# Override if the server's SSH daemon listens on a different port than ansible_port.
+# radio_ssh_port: 22
+# Set to false to disable password-style SSH login, or true to enable both methods.
+# Leave unset to preserve the current SSH authentication configuration.
+# radio_ssh_password_auth: false
+# radio_icecast_port: 8000
+# radio_dj_port: 8005
+# radio_stream_mount: /radio.mp3
+# radio_dj_mount: /live
+# radio_music_dir: /srv/icecast-radio/music

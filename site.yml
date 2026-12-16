@@ -1,0 +1,313 @@
+---
+- name: Deploy Icecast radio
+  hosts: radio
+  become: true
+  pre_tasks:
+    - name: Validate platform and public settings
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['distribution'] == 'Debian'
+          - ansible_facts['distribution_major_version'] | int >= 12
+          - radio_domain is defined and radio_domain is match('^(?=.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$')
+          - radio_email is defined and radio_email is match('^[^\s@]+@[^\s@]+\.[^\s@]+$')
+          - radio_upload_user is defined and radio_upload_user is match('^[a-z_][a-z0-9_-]*[$]?$')
+          - radio_ssh_port | int > 0 and radio_ssh_port | int < 65536
+          - radio_ssh_port | int not in [80, 443]
+          - radio_ssh_password_auth is none or radio_ssh_password_auth is boolean
+          - radio_icecast_port | int > 0 and radio_icecast_port | int < 65536
+          - radio_dj_port | int > 0 and radio_dj_port | int < 65536
+          - radio_icecast_port | int != radio_dj_port | int
+          - radio_icecast_port | int not in radio_ufw_ports
+          - radio_dj_port | int not in radio_ufw_ports
+          - radio_stream_mount is match('^/[A-Za-z0-9_.-]+$')
+          - radio_dj_mount is match('^/[A-Za-z0-9_.-]+$')
+          - radio_music_dir is match('^/srv/[A-Za-z0-9_./-]+$')
+          - "'..' not in radio_music_dir.split('/')"
+          - radio_bitrate | int >= 32 and radio_bitrate | int <= 320
+          - radio_clients | int > 0
+        fail_msg: Check the platform, domain, email, user, ports, mounts, music directory and station settings in group_vars/radio/vars.yml.
+      tags: [validate]
+
+    - name: Validate secret values
+      ansible.builtin.assert:
+        that:
+          - radio_source_password is defined and radio_source_password is match('^[A-Za-z0-9_-]{16,}$')
+          - radio_admin_password is defined and radio_admin_password is match('^[A-Za-z0-9_-]{16,}$')
+          - radio_relay_password is defined and radio_relay_password is match('^[A-Za-z0-9_-]{16,}$')
+          - radio_dj_password is defined and radio_dj_password is match('^[A-Za-z0-9_-]{16,}$')
+          - radio_source_password != radio_admin_password
+          - radio_source_password != radio_relay_password
+          - radio_source_password != radio_dj_password
+          - radio_admin_password != radio_relay_password
+          - radio_admin_password != radio_dj_password
+          - radio_relay_password != radio_dj_password
+        fail_msg: Supply four distinct passwords of at least 16 letters, digits, underscores or hyphens in your Ansible Vault.
+      no_log: true
+      tags: [validate]
+
+    - name: Look up the existing upload account
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ radio_upload_user }}"
+      tags: [validate]
+
+    - name: Update apt package index and upgrade installed packages
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: safe
+        lock_timeout: 300
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+
+    - name: Install radio and firewall packages
+      ansible.builtin.apt:
+        name:
+          - icecast2
+          - liquidsoap
+          - nginx
+          - certbot
+          - ufw
+          - htop
+        state: present
+        policy_rc_d: 101
+        lock_timeout: 300
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+
+    - name: Read existing UFW rules
+      ansible.builtin.command: ufw show added
+      register: radio_existing_ufw
+      changed_when: false
+      check_mode: false
+      tags: [firewall-check]
+
+    - name: Refuse to silently discard or retain unrelated UFW rules
+      ansible.builtin.assert:
+        that:
+          - item in (radio_ufw_ports | map('string') | map('regex_replace', '^(.*)$', 'ufw allow \\1/tcp') | list)
+        fail_msg: "Existing UFW rule '{{ item }}' is outside the desired SSH/HTTP/HTTPS policy. Review and remove or migrate it before running this playbook."
+      loop: "{{ radio_existing_ufw.stdout_lines | select('match', '^ufw ') | list }}"
+      tags: [firewall-check]
+
+    - name: Allow required TCP ports before enabling the firewall
+      ansible.builtin.command:
+        argv: [ufw, allow, "{{ item }}/tcp"]
+      loop: "{{ radio_ufw_ports }}"
+      register: radio_ufw_allow
+      changed_when: "'Rules updated' in radio_ufw_allow.stdout or 'Rule added' in radio_ufw_allow.stdout"
+
+    - name: Read firewall defaults
+      ansible.builtin.command: ufw status verbose
+      register: radio_ufw_status
+      changed_when: false
+      check_mode: false
+
+    - name: Deny incoming traffic by default
+      ansible.builtin.command: ufw default deny incoming
+      when: "'Default: deny (incoming)' not in radio_ufw_status.stdout"
+      changed_when: true
+
+    - name: Allow outgoing traffic by default
+      ansible.builtin.command: ufw default allow outgoing
+      when: "'allow (outgoing)' not in radio_ufw_status.stdout"
+      changed_when: true
+
+    - name: Enable UFW
+      ansible.builtin.command: ufw --force enable
+      when: "'Status: active' not in radio_ufw_status.stdout"
+      changed_when: true
+
+  tasks:
+    - name: Configure optional SSH authentication policy
+      ansible.builtin.import_tasks: tasks/ssh-auth.yml
+      when: radio_ssh_password_auth is not none
+      tags: [ssh-auth]
+
+    - name: Create radio group
+      ansible.builtin.group:
+        name: icecast-radio
+        system: true
+
+    - name: Create Liquidsoap service account
+      ansible.builtin.user:
+        name: icecast-radio
+        group: icecast-radio
+        system: true
+        home: /var/lib/icecast-radio
+        create_home: true
+        shell: /usr/sbin/nologin
+
+    - name: Create music directory
+      ansible.builtin.file:
+        path: "{{ radio_music_dir }}"
+        state: directory
+        owner: "{{ radio_upload_user }}"
+        group: icecast-radio
+        mode: '2750'
+
+    - name: Create Liquidsoap configuration directory
+      ansible.builtin.file:
+        path: /etc/icecast-radio
+        state: directory
+        owner: root
+        group: icecast-radio
+        mode: '0750'
+
+    - name: Configure Icecast
+      ansible.builtin.template:
+        src: templates/icecast.xml.j2
+        dest: /etc/icecast2/icecast.xml
+        owner: icecast2
+        group: icecast
+        mode: '0640'
+      no_log: true
+      notify: Restart Icecast
+
+    - name: Configure Liquidsoap
+      ansible.builtin.template:
+        src: templates/radio.liq.j2
+        dest: /etc/icecast-radio/radio.liq
+        owner: root
+        group: icecast-radio
+        mode: '0640'
+        validate: /usr/bin/liquidsoap --check %s
+      no_log: true
+      notify: Restart Liquidsoap
+
+    - name: Install Liquidsoap systemd unit
+      ansible.builtin.template:
+        src: templates/icecast-radio.service.j2
+        dest: /etc/systemd/system/icecast-radio.service
+        owner: root
+        group: root
+        mode: '0644'
+      register: radio_unit
+      notify: Restart Liquidsoap
+
+    - name: Reload systemd when the unit changes
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+      when: radio_unit.changed
+
+    - name: Enable and start Icecast
+      ansible.builtin.systemd_service:
+        name: icecast2
+        enabled: true
+        state: started
+
+    - name: Enable and start Liquidsoap
+      ansible.builtin.systemd_service:
+        name: icecast-radio
+        enabled: true
+        state: started
+
+    - name: Apply radio configuration changes
+      ansible.builtin.meta: flush_handlers
+
+    - name: Create ACME webroot
+      ansible.builtin.file:
+        path: /var/www/letsencrypt
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Check for existing certificate
+      ansible.builtin.stat:
+        path: "/etc/letsencrypt/live/{{ radio_domain }}/fullchain.pem"
+      register: radio_certificate
+
+    - name: Configure the Nginx site
+      ansible.builtin.template:
+        src: templates/nginx.conf.j2
+        dest: /etc/nginx/sites-available/icecast-radio
+        owner: root
+        group: root
+        mode: '0644'
+      vars:
+        radio_https_enabled: "{{ radio_certificate.stat.exists }}"
+      notify: Reload Nginx
+
+    - name: Enable the Nginx site
+      ansible.builtin.file:
+        src: /etc/nginx/sites-available/icecast-radio
+        dest: /etc/nginx/sites-enabled/icecast-radio
+        state: link
+      notify: Reload Nginx
+
+    - name: Start Nginx
+      ansible.builtin.systemd_service:
+        name: nginx
+        enabled: true
+        state: started
+
+    - name: Activate ACME challenge configuration
+      ansible.builtin.meta: flush_handlers
+
+    - name: Obtain a Let's Encrypt certificate
+      ansible.builtin.command:
+        argv:
+          - certbot
+          - certonly
+          - --webroot
+          - --webroot-path
+          - /var/www/letsencrypt
+          - --non-interactive
+          - --agree-tos
+          - --email
+          - "{{ radio_email }}"
+          - --cert-name
+          - "{{ radio_domain }}"
+          - -d
+          - "{{ radio_domain }}"
+        creates: "/etc/letsencrypt/live/{{ radio_domain }}/fullchain.pem"
+      register: radio_certbot
+
+    - name: Enable HTTPS after certificate issuance
+      ansible.builtin.template:
+        src: templates/nginx.conf.j2
+        dest: /etc/nginx/sites-available/icecast-radio
+        owner: root
+        group: root
+        mode: '0644'
+      vars:
+        radio_https_enabled: true
+      notify: Reload Nginx
+
+    - name: Install certificate renewal hook
+      ansible.builtin.copy:
+        src: files/reload-nginx
+        dest: /etc/letsencrypt/renewal-hooks/deploy/reload-nginx
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Enable automatic certificate renewal
+      ansible.builtin.systemd_service:
+        name: certbot.timer
+        enabled: true
+        state: started
+
+    - name: Apply HTTPS configuration
+      ansible.builtin.meta: flush_handlers
+
+  handlers:
+    - name: Restart Icecast
+      ansible.builtin.systemd_service:
+        name: icecast2
+        state: restarted
+
+    - name: Restart Liquidsoap
+      ansible.builtin.systemd_service:
+        name: icecast-radio
+        state: restarted
+
+    - name: Reload Nginx
+      block:
+        - name: Check Nginx configuration
+          ansible.builtin.command: nginx -t
+          changed_when: false
+        - name: Reload Nginx service
+          ansible.builtin.systemd_service:
+            name: nginx
+            state: reloaded
