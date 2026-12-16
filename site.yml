@@ -41,7 +41,7 @@
           - radio_admin_password != radio_relay_password
           - radio_admin_password != radio_dj_password
           - radio_relay_password != radio_dj_password
-        fail_msg: Supply four distinct passwords of at least 16 letters, digits, underscores or hyphens in your Ansible Vault.
+        fail_msg: Supply four distinct passwords of at least 16 letters, digits, underscores or hyphens in group_vars/radio/vars.yml.
       no_log: true
       tags: [validate]
 

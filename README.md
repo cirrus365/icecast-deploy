@@ -17,33 +17,27 @@ Ansible deploys Icecast2, a Liquidsoap source, Nginx, a Let's Encrypt certificat
    ```sh
    cp inventory.ini.example inventory.ini
    cp group_vars/radio/vars.yml.example group_vars/radio/vars.yml
+   chmod 600 group_vars/radio/vars.yml
    ```
 
    Set `ansible_user` to your SSH login in `inventory.ini`. In `group_vars/radio/vars.yml`, set the domain, email, station name, and `radio_upload_user` to an **existing account on the server**. If SSH listens on a non-default port, set `ansible_port` in inventory and ensure `radio_ssh_port` matches the actual server port.
 
-2. Create four distinct passwords. Each must contain at least 16 characters, using only letters, digits, `_`, and `-`. For example, run `openssl rand -hex 24` four times. Store them in a vault:
-
-   ```sh
-   mkdir -p group_vars/radio
-   ansible-vault create group_vars/radio/vault.yml
-   ```
-
-   Add these keys, replacing each value with a different generated password:
+2. Create four distinct passwords. Each must contain at least 16 characters, using only letters, digits, `_`, and `-`. For example, run `openssl rand -hex 24` four times. Enter them directly in `group_vars/radio/vars.yml`:
 
    ```yaml
-   vault_radio_source_password: REPLACE_WITH_SOURCE_PASSWORD
-   vault_radio_admin_password: REPLACE_WITH_ADMIN_PASSWORD
-   vault_radio_relay_password: REPLACE_WITH_RELAY_PASSWORD
-   vault_radio_dj_password: REPLACE_WITH_DJ_PASSWORD
+   radio_source_password: "<source-password>"
+   radio_admin_password: "<admin-password>"
+   radio_relay_password: "<relay-password>"
+   radio_dj_password: "<dj-password>"
    ```
 
-   The example group variables reference these vault keys. Keep the vault password separately and don't commit plaintext credentials. The example `.gitignore` excludes your inventory and local variables.
+   This file contains plaintext passwords and is excluded by `.gitignore`; keep it private. If you previously created an encrypted `group_vars/radio/vault.yml`, move it outside the `group_vars` directory so Ansible no longer tries to load it.
 
 3. Check inputs, then deploy:
 
    ```sh
-   ansible-playbook site.yml --tags validate --ask-vault-pass --ask-become-pass
-   ansible-playbook site.yml --ask-vault-pass --ask-become-pass
+   ansible-playbook site.yml --tags validate --ask-become-pass
+   ansible-playbook site.yml --ask-become-pass
    ```
 
    Omit `--ask-become-pass` if sudo doesn't require a password. A first deployment needs working public DNS and HTTP access for certificate issuance. Re-run the playbook to apply changes. The Certbot timer renews certificates; a deploy hook checks and reloads Nginx after successful renewal.
@@ -84,14 +78,14 @@ If SSH uses a different port, add `-p YOUR_SSH_PORT`. In an Icecast-compatible b
 | Port | `8005` (the local tunnel port) |
 | Mount | `/live` |
 | Username | `source` |
-| Password | `vault_radio_dj_password` value |
+| Password | `radio_dj_password` value |
 | Connection | Icecast, plain HTTP through the SSH tunnel |
 
 Use an audio format supported by your installed Liquidsoap, such as MP3. Live audio takes priority without waiting for the current track to finish. When the DJ disconnects, playback returns to the music folder or silence.
 
 ## Administration and checks
 
-For the Icecast admin interface, open a separate tunnel and browse `http://127.0.0.1:18000/admin/`; log in as `admin` with `vault_radio_admin_password`:
+For the Icecast admin interface, open a separate tunnel and browse `http://127.0.0.1:18000/admin/`; log in as `admin` with `radio_admin_password`:
 
 ```sh
 ssh -N -L 18000:127.0.0.1:8000 your-ssh-user@radio.example.com
