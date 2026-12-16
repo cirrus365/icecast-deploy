@@ -1,2 +1,2 @@
 [radio]
-radio.example.com ansible_user=debian
+radio.example.com ansible_user=debian ansible_ssh_private_key_file=~/.ssh/YOUR_PRIVATE_KEY
