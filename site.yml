@@ -21,7 +21,7 @@
           - radio_dj_port | int not in radio_ufw_ports
           - radio_stream_mount is match('^/[A-Za-z0-9_.-]+$')
           - radio_dj_mount is match('^/[A-Za-z0-9_.-]+$')
-          - radio_music_dir is match('^/srv/[A-Za-z0-9_./-]+$')
+          - radio_music_dir is match('^(?:/srv|/root)/[A-Za-z0-9_./-]+$')
           - "'..' not in radio_music_dir.split('/')"
           - radio_bitrate | int >= 32 and radio_bitrate | int <= 320
           - radio_clients | int > 0
@@ -127,6 +127,15 @@
       ansible.builtin.group:
         name: icecast-radio
         system: true
+
+    - name: Make /root traversable when the music lives there
+      ansible.builtin.file:
+        path: /root
+        state: directory
+        owner: root
+        group: icecast-radio
+        mode: '2751'
+      when: radio_music_dir is match('^/root/')
 
     - name: Create Liquidsoap service account
       ansible.builtin.user:

@@ -5,7 +5,7 @@ radio_icecast_port: 8000
 radio_dj_port: 8005
 radio_stream_mount: /radio.mp3
 radio_dj_mount: /live
-radio_music_dir: /srv/icecast-radio/music
+radio_music_dir: /root/music
 radio_station_name: My Radio
 radio_clients: 100
 radio_bitrate: 128

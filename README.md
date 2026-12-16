@@ -2,7 +2,7 @@
 
 Ansible deploys Icecast2, a Liquidsoap source, Nginx, a Let's Encrypt certificate, and UFW on Debian 12 or newer with systemd. Liquidsoap plays files from a music folder, switches to a live DJ when connected, and supplies silence when there is no playable audio. The default listener URL is `https://YOUR-DOMAIN/radio.mp3`.
 
-Upload music files to `/srv/icecast-radio/music` over SFTP; see "Upload music over SFTP" below.
+Upload music files to `/root/music` over SFTP; see "Upload music over SFTP" below.
 
 ## Before you start
 
@@ -58,11 +58,15 @@ The playbook validates the complete OpenSSH configuration and checks the effecti
 
 ## Upload music over SFTP
 
-Use FileZilla, Cyberduck, another SFTP client, or `sftp`. Connect to the server with your **existing SSH account**, its SSH port and credentials, and upload to `/srv/icecast-radio/music` (or your configured `radio_music_dir`). This is SFTP over SSH, not FTP.
+Use FileZilla, Cyberduck, another SFTP client, or `sftp`. Connect to the server with your **existing SSH account**, its SSH port and credentials, and upload to `/root/music` (or your configured `radio_music_dir`). This is SFTP over SSH, not FTP.
 
 The directory belongs to `radio_upload_user` and is shared with Liquidsoap via the `icecast-radio` group. New files inherit that group. Configure your SFTP client to leave files group-readable (for example, mode `0640` or `0644`) and subdirectories group-readable and searchable (for example, `0750` or `0755`). If a client explicitly sets uploaded files to `0600`, Liquidsoap cannot read them. Existing files and subdirectories are not recursively re-owned or repaired by the playbook.
 
+When the music directory is under `/root`, the playbook sets `/root` itself to `root:icecast-radio 2751` so both the upload account and the Liquidsoap service user can reach it: group members get full traversal, while others get execute-only access with no directory listings, and the music files stay readable only by `radio_upload_user` and the `icecast-radio` group.
+
 Liquidsoap rescans the directory about every 60 seconds and shuffles playable tracks. Upload completed files before moving them into the music directory to avoid playing partially transferred files. An empty or unreadable playlist produces silence; check the service logs if tracks do not start.
+
+If the server was already deployed with the music directory at another path, the playbook only creates the new folder; move existing files over SFTP yourself. Liquidsoap picks them up on its next rescan.
 
 ## Broadcast live
 

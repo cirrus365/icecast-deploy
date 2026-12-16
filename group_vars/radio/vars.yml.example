@@ -19,4 +19,4 @@ radio_dj_password: ""
 # radio_dj_port: 8005
 # radio_stream_mount: /radio.mp3
 # radio_dj_mount: /live
-# radio_music_dir: /srv/icecast-radio/music
+# radio_music_dir: /root/music
