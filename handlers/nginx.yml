@@ -1,0 +1,11 @@
+---
+- name: Check Nginx configuration
+  ansible.builtin.command: nginx -t
+  changed_when: false
+  listen: Reload Nginx
+
+- name: Reload Nginx service
+  ansible.builtin.systemd_service:
+    name: nginx
+    state: reloaded
+  listen: Reload Nginx

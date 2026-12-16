@@ -2,6 +2,8 @@
 
 Ansible deploys Icecast2, a Liquidsoap source, Nginx, a Let's Encrypt certificate, and UFW on Debian 12 or newer with systemd. Liquidsoap plays files from a music folder, switches to a live DJ when connected, and supplies silence when there is no playable audio. The default listener URL is `https://YOUR-DOMAIN/radio.mp3`.
 
+Upload music files to `/srv/icecast-radio/music` over SFTP; see "Upload music over SFTP" below.
+
 ## Before you start
 
 - Install Ansible on your control machine. The target needs Python 3, SSH access, and a user allowed to become root with sudo. Use a dedicated server: this playbook manages the Icecast configuration and a matching Nginx site, and runs `apt update` and the equivalent of `apt upgrade -y` on the whole system on every run. Package upgrades can restart services; a reboot, if required, is not automatic.
